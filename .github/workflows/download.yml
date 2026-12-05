@@ -1,0 +1,82 @@
+name: download
+run-name: dl ${{ inputs.id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: YouTube video or Shorts URL
+        required: true
+      kind:
+        description: video or audio
+        default: video
+      quality:
+        description: best, 2160, 1440, 1080, 720, 480, 360
+        default: "1080"
+      id:
+        description: request id (set by the page)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dl-${{ inputs.id }}
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      URL: ${{ inputs.url }}
+      KIND: ${{ inputs.kind }}
+      QUALITY: ${{ inputs.quality }}
+      REQ_ID: ${{ inputs.id }}
+    steps:
+      - name: Delete downloads older than 1 day
+        run: |
+          cutoff=$(date -u -d '1 day ago' +%s)
+          gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
+            -q '.[] | select(.tagName|startswith("dl-")) | "\(.tagName) \(.createdAt)"' |
+          while read -r tag created; do
+            if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+              gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            fi
+          done
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install yt-dlp and ffmpeg
+        run: |
+          pip install -U "yt-dlp[default]"
+          which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
+      - name: Download
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          case "$URL" in
+            https://youtube.com/*|https://www.youtube.com/*|https://m.youtube.com/*|https://youtu.be/*|https://music.youtube.com/*) ;;
+            *) echo "::error::Not a YouTube URL"; exit 1 ;;
+          esac
+          mkdir out
+          args=(--no-playlist --restrict-filenames -o "out/%(title).80B [%(id)s].%(ext)s")
+          if [ -n "$YT_COOKIES" ]; then printf '%s\n' "$YT_COOKIES" > cookies.txt; args+=(--cookies cookies.txt); fi
+          if [ "$KIND" = "audio" ]; then
+            args+=(-f "ba/b" -x --audio-format mp3 --audio-quality 0)
+          else
+            if [ "$QUALITY" = "best" ]; then sort="res,ext:mp4:m4a"
+            elif [ "$QUALITY" -le 1080 ]; then sort="res:$QUALITY,vcodec:h264,acodec:m4a"
+            else sort="res:$QUALITY,ext:mp4:m4a"; fi
+            args+=(-f "bv*+ba/b" -S "$sort" --merge-output-format mp4)
+          fi
+          yt-dlp "${args[@]}" "$URL"
+          ls -la out
+
+      - name: Publish file
+        run: |
+          gh release create "dl-$REQ_ID" out/* -R "$GITHUB_REPOSITORY" \
+            --title "dl-$REQ_ID" --notes "$URL" --prerelease

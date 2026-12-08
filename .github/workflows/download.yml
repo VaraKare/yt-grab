@@ -63,7 +63,7 @@ jobs:
             *) echo "::error::Not a YouTube URL"; exit 1 ;;
           esac
           mkdir out
-          args=(--no-playlist --restrict-filenames -o "out/%(title).80B [%(id)s].%(ext)s")
+          args=(--no-playlist --restrict-filenames -o "out/%(title).80B-%(id)s.%(ext)s")
           if [ -n "$YT_COOKIES" ]; then printf '%s\n' "$YT_COOKIES" > cookies.txt; args+=(--cookies cookies.txt); fi
           if [ "$KIND" = "audio" ]; then
             args+=(-f "ba/b" -x --audio-format mp3 --audio-quality 0)

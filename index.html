@@ -191,7 +191,8 @@ function watch(id, started) {
         runUrl = run.html_url;
         if (run.status === 'completed' && run.conclusion !== 'success') {
           clearInterval(polling); $('go').disabled = false;
-          setOut('Download failed. YouTube may be blocking GitHub\'s servers, or the video is private/age-restricted.\n<a href="' + esc(runUrl) + '" target="_blank" style="color:inherit">Open the log</a>', true);
+          const why = await failReason(run.id);
+          setOut('Download failed: ' + esc(why) + '\n<a href="' + esc(runUrl) + '" target="_blank" style="color:inherit">Open the log</a>', true);
           return;
         }
       }
@@ -200,6 +201,17 @@ function watch(id, started) {
     if (secs > 1800) { clearInterval(polling); $('go').disabled = false; setOut('Timed out.', true); }
   };
   polling = setInterval(tick, 5000); tick();
+}
+
+async function failReason(runId) {
+  try {
+    const jobs = await (await gh('/actions/runs/' + runId + '/jobs')).json();
+    const cr = jobs.jobs[0].check_run_url.split('/check-runs/')[1];
+    const ann = await (await gh('/check-runs/' + cr + '/annotations')).json();
+    const a = ann.find(x => ['COOKIES_EXPIRED', 'BOT_BLOCK', 'YTDLP'].includes(x.title)) || ann.find(x => x.annotation_level === 'failure');
+    if (a) return a.message;
+  } catch {}
+  return 'unknown error (see the log).';
 }
 
 async function loadRecent() {

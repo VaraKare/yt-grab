@@ -73,7 +73,21 @@ jobs:
             else sort="res:$QUALITY,ext:mp4:m4a"; fi
             args+=(-f "bv*+ba/b" -S "$sort" --merge-output-format mp4)
           fi
-          yt-dlp "${args[@]}" "$URL"
+          set +e
+          yt-dlp "${args[@]}" "$URL" 2>&1 | tee ytdlp.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            if grep -q "cookies are no longer valid" ytdlp.log; then
+              echo "::error title=COOKIES_EXPIRED::YouTube cookies have expired. Export fresh cookies and update the YT_COOKIES secret."
+            elif grep -q "confirm you.re not a bot" ytdlp.log; then
+              echo "::error title=BOT_BLOCK::YouTube blocked GitHub's server (bot check). Add or refresh the YT_COOKIES secret."
+            else
+              msg=$(grep -m1 "ERROR:" ytdlp.log | cut -c1-300)
+              echo "::error title=YTDLP::${msg:-yt-dlp failed}"
+            fi
+            exit 1
+          fi
           ls -la out
 
       - name: Publish file

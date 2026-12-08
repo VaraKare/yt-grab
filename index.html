@@ -20,8 +20,12 @@
   .row > * { flex:1; }
   .field { margin-bottom:14px; }
   .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  .seg button { flex:1; padding:11px; border:0; background:transparent; cursor:pointer; }
-  .seg button.on { background:var(--accent); color:#fff; font-weight:600; }
+  .seg label { flex:1; margin:0; color:var(--text); font-size:16px; cursor:pointer; }
+  .seg input { position:absolute; opacity:0; pointer-events:none; }
+  .seg span { display:block; padding:12px; text-align:center; }
+  .seg input:checked + span { background:var(--accent); color:#fff; font-weight:600; }
+  .seg input:focus-visible + span { outline:2px solid #fff; outline-offset:-4px; }
+  .ver { color:var(--muted); font-size:12px; text-align:center; }
   .btn { width:100%; padding:14px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-weight:700; cursor:pointer; }
   .btn:disabled { opacity:.5; cursor:default; }
   .ghost { padding:12px; border:1px solid var(--line); border-radius:10px; background:transparent; cursor:pointer; flex:0 0 auto; }
@@ -67,9 +71,17 @@
     <div class="field">
       <label>Type</label>
       <div class="seg" id="kind">
-        <button type="button" data-v="video" class="on">Video (MP4)</button>
-        <button type="button" data-v="audio">Audio (MP3)</button>
+        <label><input type="radio" name="kind" value="video" checked><span>Video (MP4)</span></label>
+        <label><input type="radio" name="kind" value="audio"><span>Audio (MP3)</span></label>
       </div>
+    </div>
+    <div class="field" id="aField" style="display:none">
+      <label for="aquality">MP3 quality</label>
+      <select id="aquality">
+        <option value="best" selected>Best (~245 kbps)</option>
+        <option value="192">192 kbps</option>
+        <option value="128">128 kbps (smaller file)</option>
+      </select>
     </div>
     <div class="field" id="qField">
       <label for="quality">Quality</label>
@@ -96,6 +108,7 @@
     <p class="hint" style="margin-top:0">Files are deleted automatically after 1 day.</p>
     <ul id="recent"><li><small>Add your token to see files.</small></li></ul>
   </div>
+  <p class="ver">v2</p>
 </main>
 
 <script>
@@ -133,12 +146,13 @@ async function gh(path, opts = {}) {
   return r;
 }
 
-$('kind').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  kind = b.dataset.v;
-  [...$('kind').children].forEach(x => x.classList.toggle('on', x === b));
+function syncKind() {
+  kind = document.querySelector('input[name=kind]:checked').value;
   $('qField').style.display = kind === 'audio' ? 'none' : '';
-};
+  $('aField').style.display = kind === 'audio' ? '' : 'none';
+}
+document.querySelectorAll('input[name=kind]').forEach(r => r.addEventListener('change', syncKind));
+syncKind();
 
 $('paste').onclick = async () => {
   try { $('url').value = (await navigator.clipboard.readText()).trim(); }
@@ -160,7 +174,7 @@ $('go').onclick = async () => {
   setOut('<span class="spin"></span>Starting…');
   const r = await gh('/actions/workflows/download.yml/dispatches', {
     method: 'POST',
-    body: JSON.stringify({ ref: 'main', inputs: { url, kind, quality: $('quality').value, id } }),
+    body: JSON.stringify({ ref: 'main', inputs: { url, kind, quality: kind === 'audio' ? $('aquality').value : $('quality').value, id } }),
   });
   if (r.status !== 204) {
     $('go').disabled = false;
